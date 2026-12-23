@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.1.0-alpha.52] - 2026-12-23
+
 ### Added
 
 - Nginx page for owners and admins: publish a site as a proxy to an app, a folder of files or a redirect, with HTTPS from certificate files already on the server. A live preview shows the exact configuration. Unpanel runs `nginx -t` before each change takes effect and puts the previous files back if Nginx refuses it. Changes ask you to confirm your identity and are audited. Needs the agent from this release.

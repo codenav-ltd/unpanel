@@ -1,6 +1,6 @@
 # Module · Nginx
 
-> Status: §0 is v1 (built 2026-12-23, checked on a real node, not released yet); the sections after it are the earlier Draft and stay as the wider design. Where they differ, §0 and [ADR-0014](../adr/0014-nginx-sites-live-on-the-node.md) win. · Agent module: `nginx` · Capability: `nginx` · External details: [kb/nginx.md](../kb/nginx.md)
+> Status: §0 is v1 (built 2026-12-23, checked on a real node, released in 0.1.0-alpha.52); the sections after it are the earlier Draft and stay as the wider design. Where they differ, §0 and [ADR-0014](../adr/0014-nginx-sites-live-on-the-node.md) win. · Agent module: `nginx` · Capability: `nginx` · External details: [kb/nginx.md](../kb/nginx.md)
 
 ## 0. v1 scope (2026-12-23)
 
