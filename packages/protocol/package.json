@@ -4,7 +4,7 @@
   "type": "module",
   "license": "AGPL-3.0-or-later",
   "dependencies": {
-    "zod": "^4.1.12"
+    "zod": "^4.6.7"
   },
   "exports": {
     ".": "./src/index.ts",

@@ -5,7 +5,7 @@ import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "nod
 import { createServer, request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { createHttp01Responder } from "./cert.ts";
 
 function read(
@@ -86,7 +86,7 @@ it("refuses an occupied port without stopping the existing service", async () =>
 
 it("writes web root challenges without opening a port, and removes only what it created", async () => {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "unpanel-acme-")));
-  const responder = createHttp01Responder({ ttlMs: 50 });
+  const responder = createHttp01Responder({ ttlMs: 1000 });
   const challenge = join(root, ".well-known", "acme-challenge");
   try {
     await responder.put({
@@ -106,8 +106,7 @@ it("writes web root challenges without opening a port, and removes only what it 
     expect(existsSync(join(challenge, "first"))).toBe(false);
     // The folder still holds the second challenge, which expires by itself.
     expect(existsSync(join(challenge, "second"))).toBe(true);
-    await new Promise((resolve) => setTimeout(resolve, 100));
-    expect(existsSync(join(root, ".well-known"))).toBe(false);
+    await vi.waitFor(() => expect(existsSync(join(root, ".well-known"))).toBe(false), 5000);
     await expect(
       responder.put({
         domain: "panel.example.com",
