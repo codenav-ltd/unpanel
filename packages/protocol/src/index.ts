@@ -129,3 +129,4 @@ export {
   type FsOperation,
   type FsWriteParams,
 } from "./methods/fs.ts";
+export * from "./nginx.ts";

@@ -183,7 +183,7 @@ Lightweight describes the install and the idle process, not the screen. A featur
 | `/nodes/:id` | Node dashboard | 3x-ui style: resource tiles (CPU, memory, swap, disk), each with the current figure, used/total, average, peak, and a sparkline; system strip; throughput and connections cards; System history dialog (1h/24h/7d); monthly traffic bar later |
 | `/nodes/:id/docker/*` | Containers, images, networks, volumes, stacks | Batch actions; container drawer with overview/logs/terminal/stats/inspect |
 | `/nodes/:id/pm2` | PM2 | Process table grouped by PM2 user; log drawer |
-| `/nodes/:id/nginx/*` | Sites, config, logs | Template form or raw editor (CodeMirror); "Test and apply" shows `nginx -t` output |
+| `/nodes/:id/nginx` | Nginx sites | Status line; managed sites; other sites (read-only); site form with a live preview; a refused change shows the `nginx -t` output beside the form (modules/nginx.md §0) |
 | `/nodes/:id/services` | systemd | Services and Timers tabs; filters (all/running/failed/enabled) and search; failed-units banner; detail dialog with properties, unit file and journal logs. The watch list is deferred (modules/services.md §0) |
 | `/nodes/:id/files` | File manager | Tree + list; drag-and-drop upload; inline editing |
 | `/nodes/:id/terminal` | Terminal | Tabs; reconnect notice |

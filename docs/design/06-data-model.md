@@ -36,7 +36,6 @@ erDiagram
   incidents ||--o{ notifications_log : triggers
   certificates ||--o{ cert_deployments : deployed_as
   nodes ||--o{ cert_deployments : receives
-  nginx_sites }o--|| nodes : on
   jobs ||--o{ jobs : parent
 ```
 
@@ -295,19 +294,10 @@ CREATE TABLE cert_deployments (
 ## 8. Panel-defined, node-rendered resources
 
 ```sql
-CREATE TABLE nginx_sites (
-  id TEXT PRIMARY KEY, node_id TEXT NOT NULL REFERENCES nodes(id) ON DELETE CASCADE,
-  name TEXT NOT NULL,               -- slug; determines the file name
-  mode TEXT NOT NULL,               -- template | raw
-  spec_json TEXT,                   -- SiteSpec (template mode)
-  raw_conf TEXT,                    -- full config (raw mode)
-  enabled INTEGER NOT NULL DEFAULT 1,
-  rendered_hash TEXT,               -- hash of the last successfully applied rendering (drift detection)
-  created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
-  UNIQUE (node_id, name)
-);
+-- nginx_sites was dropped on 2026-12-23 before it was ever created: sites live in their files on
+-- the node (ADR-0014).
 
-CREATE TABLE config_revisions (     -- generic version history (nginx sites, managed cron file, managed files)
+CREATE TABLE config_revisions (     -- generic version history (managed cron file, managed files)
   id TEXT PRIMARY KEY, node_id TEXT NOT NULL, kind TEXT NOT NULL, ref_id TEXT NOT NULL,
   content TEXT NOT NULL, author TEXT NOT NULL, message TEXT, created_at INTEGER NOT NULL
 );

@@ -1,6 +1,49 @@
 # Module · Nginx
 
-> Status: Draft · Agent module: `nginx` · Capability: `nginx` · External details: [kb/nginx.md](../kb/nginx.md)
+> Status: §0 is v1 (in progress since 2026-12-23); the sections after it are the earlier Draft and stay as the wider design. Where they differ, §0 and [ADR-0014](../adr/0014-nginx-sites-live-on-the-node.md) win. · Agent module: `nginx` · Capability: `nginx` · External details: [kb/nginx.md](../kb/nginx.md)
+
+## 0. v1 scope (2026-12-23)
+
+Nginx sites were the last open P0 feature. The director asked on 2026-12-23 to move the project forward; the strategy docs had it frozen to security fixes until the February 2027 review, so that request is the reason this work exists. Scope and defaults below are Claude's, open to review.
+
+| In v1 | Deferred, and why |
+|---|---|
+| Sites from three templates (proxy, static files, redirect), with domains, IPv6, WebSocket, body limit and timeout | Several upstreams, extra locations, access rules, basic auth, PHP, HTTP/3: each is more form than most sites need |
+| HTTPS with certificate files **already on the node** (certbot and similar), listed for choosing | Sending a panel certificate to a node (`cert.deploy`): private keys leave the panel, so it gets its own design. Until then the Certificates page serves the panel only |
+| Test, apply, automatic rollback; enable, disable, remove; conflict and hand-edit detection | A raw editor (ADR-0014), and restoring old versions in the UI. The agent already keeps the last 20 files per site in `/var/lib/unpanel-agent/backups/nginx/<slug>/` |
+| Read-only list of other `server` blocks; access and error logs; test and reload buttons | Editing files Unpanel did not write; log streaming; `nginx.dump` |
+
+Contract: `packages/protocol/src/methods/nginx.ts` and the renderer `nginx-render.ts` beside it (frozen for v1; extend, do not reshape). The browser imports both through `@unpanel/protocol/nginx`.
+
+### 0.1 Files
+
+One file per site, `<conf dir>/conf.d/unpanel-<slug>.conf`, and nothing shared: the WebSocket `map` has a per-site variable and TLS settings are inline, so no include or map can clash with the user's. A disabled site is the same file named `unpanel-<slug>.conf.disabled`, which `conf.d/*.conf` does not match. The header:
+
+```nginx
+# Managed by Unpanel. Edits made here are detected, and replaced when the site is next saved.
+# unpanel-site: {"slug":"my-app",...}
+# unpanel-sha256: <hash of everything below this line>
+```
+
+- `hash` (in requests) covers the whole file; the header's checksum covers the body and answers "was this edited by hand?" (`modified`).
+- A file whose description is missing or fails validation is listed with `spec: null`. It can be removed, not edited.
+- `/var/www/unpanel-acme` (0755) answers `/.well-known/acme-challenge/` on every managed site, on both ports. `certbot --webroot -w /var/www/unpanel-acme` works on any node, and the Certificates page finds the folder by itself on the panel's own machine.
+
+### 0.2 Applying a change
+
+1. One change at a time per node; a second one answers `E_BUSY`.
+2. Refuse before writing: `E_CAPABILITY_MISSING` without Nginx, `E_PRECONDITION` when Nginx does not load `conf.d`, a static root is a system or Unpanel folder (same deny list as Files, plus `/`, `/etc`, `/root`, `/proc`, `/sys`, `/dev`, `/boot`) or is not a folder, or a certificate file is missing; `E_CONFLICT` when the file's hash is not `expectedHash` or a new slug is taken (enabled or disabled); `E_NOT_FOUND` when the site to change is gone.
+3. Back up the current file, write the new one to a temporary name outside the include pattern, then rename it over.
+4. `nginx -t`. If it fails, put the previous files back and test again: the answer is `status: "rejected"` with the output, and `alreadyBroken` says whether the second test failed too.
+5. Reload through systemd when it manages Nginx, otherwise `nginx -s reload`. If the reload fails or Nginx is not running a second later, put the files back, reload again and answer `rejected`. If Nginx was not running to begin with, keep the change, do not start it, and answer `reloaded: false`.
+
+Removing follows the same steps. `[warn]` lines (such as `conflicting server name`) come back as `warnings`; they do not stop a change.
+
+### 0.3 Panel and page
+
+- Owners and admins only. Reads need no confirmation; `apply`, `remove` and `reload` need a sudo session and are audited with the slug as target (Q19). A `rejected` answer is an HTTP 200 with that status and is audited as an error with `E_PRECONDITION`.
+- `POST /api/v1/nodes/:id/nginx/<operation>`, one per method, like Services.
+- The page: a status line (version, running, test result), managed sites, other sites (read-only), and a site form with a live preview of the file. The capability is reported by every Linux agent of this release or later, installed or not, so installing Nginx needs no agent restart; `status` says `installed: false`.
 
 ## 1. Detection
 

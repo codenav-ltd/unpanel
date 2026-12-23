@@ -27,5 +27,6 @@ ADRs record *why*. The code shows what the system is; ADRs explain why it is tha
 | [0011](./0011-agpl-license.md) | AGPL-3.0-or-later | Accepted |
 | [0012](./0012-one-edition.md) | One edition, with every feature free | Accepted |
 | [0013](./0013-one-panel-command.md) | One panel command: `unpanel` | Accepted |
+| [0014](./0014-nginx-sites-live-on-the-node.md) | Nginx sites live on the node and the agent renders them | Accepted |
 
 "Q" numbers refer to [open-questions.md](../open-questions.md).

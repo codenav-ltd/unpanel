@@ -161,7 +161,7 @@ Live data comes through WebSocket topics (§4).
 | system | `/nodes/:id/system/{info,processes,ports}` | [modules/monitoring.md](../modules/monitoring.md) |
 | docker | `/nodes/:id/docker/{containers,images,networks,volumes,stacks}` | [modules/docker.md](../modules/docker.md) |
 | pm2 | `/nodes/:id/pm2/{homes,processes}` | [modules/pm2.md](../modules/pm2.md) |
-| nginx | `/nodes/:id/nginx/{status,sites,test,reload,files}` | [modules/nginx.md](../modules/nginx.md) |
+| nginx | `POST /nodes/:id/nginx/{status,sites,read,certificates,logs,test,apply,remove,reload}` | [modules/nginx.md](../modules/nginx.md) |
 | service | `POST /nodes/:id/service/{list,get,cat,action,enable,disable,daemonReload,timers,logs}` (see [Current Services API](#current-services-api)) | [modules/services.md](../modules/services.md) |
 | fs | `/nodes/:id/fs/{list,stat,read,write,mkdir,rename,delete,chmod,upload,download}` | [modules/terminal-files.md](../modules/terminal-files.md) |
 | fw | `/nodes/:id/firewall/{status,exposure,apply,confirm,revert}` | [modules/firewall.md](../modules/firewall.md) |
