@@ -73,6 +73,23 @@ Expect `8 checks passed`. Traps: `--experimental-transform-types` is required (t
 
 Run 2026-11-06 by Claude at the director's go-ahead, local Docker Desktop only (no servers touched): Debian 12 (systemd 252) and Ubuntu 24.04 (systemd 255), both `8 checks passed`. Containers and images were removed afterwards.
 
+## Check Nginx sites on a real node
+
+Run after changing `apps/agent/src/nginx*.ts`, `packages/protocol/src/nginx-render.ts`, or when a new Nginx or distro matters. It writes sites, breaks the configuration on purpose and stops Nginx, so use a disposable container or VM. macOS has no Nginx here, so the unit tests only prove the logic against a fake.
+
+Use the image from "Check Services on a real systemd node" with `openssl` added to its `apt-get install` line. One container is enough; check `docker ps` first and remove it afterwards.
+
+```sh
+docker build -t unpanel-systemd-test .
+docker run -d --name unpanel-systemd-test --privileged --cgroupns=host --memory=1g \
+  -v /sys/fs/cgroup:/sys/fs/cgroup:rw --tmpfs /run --tmpfs /run/lock -v "$PWD":/repo:ro unpanel-systemd-test
+sleep 8; docker exec unpanel-systemd-test systemctl is-system-running      # expect: running
+docker exec -w /repo unpanel-systemd-test node --experimental-transform-types --no-warnings scripts/check-nginx.mjs /repo
+docker rm -f unpanel-systemd-test && docker rmi unpanel-systemd-test
+```
+
+Expect `12 checks passed`.
+
 ## Planned runbooks
 
 **Everything below remains a design target.** The `unpanel` commands, configuration formats and forced-enrollment flows below are not implemented. Do not use them as recovery instructions for current alpha installs; use the commands above and the feature-specific KB.

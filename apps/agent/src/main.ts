@@ -5,6 +5,7 @@ import { createPublicKey, generateKeyPairSync, type KeyObject } from "node:crypt
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { product } from "@unpanel/shared";
 import {
+  nginxMethods,
   privateKeyFromPem,
   PROTOCOL_VERSION,
   publicKeyFromPem,
@@ -17,6 +18,7 @@ import { collectHostInfo } from "./host-info.ts";
 import { connectAgent } from "./session.ts";
 import { fileStreams } from "./file-streams.ts";
 import { createFiles, filesPolicy } from "./files.ts";
+import { createNginx } from "./nginx.ts";
 import { createService, detectSystemd } from "./service.ts";
 import { createTerminal } from "./term.ts";
 
@@ -59,6 +61,8 @@ if (process.argv[2] === "enroll") {
       : null;
   const policy = filesPolicy();
   const files = policy.enabled ? createFiles({ policy }) : null;
+  // Offered on every Linux machine: whether Nginx is installed is asked per request.
+  const nginx = process.platform === "linux" ? createNginx({ deny: policy.deny }) : null;
   const connect = (
     terminal: Awaited<ReturnType<typeof createTerminal>>,
     systemd: Awaited<ReturnType<typeof detectSystemd>>,
@@ -77,9 +81,11 @@ if (process.argv[2] === "enroll") {
       ]),
       files,
       service: systemd ? createService() : null,
+      nginx,
       capabilities: [
         ...(terminal ? [{ name: termOpen.capability, meta: { users: terminal.users } }] : []),
         ...(files ? [{ name: "fs", meta: policy.allow ? { allow: policy.allow } : {} }] : []),
+        ...(nginx ? [{ name: nginxMethods.status.capability }] : []),
         ...(systemd
           ? [
               {

@@ -15,6 +15,7 @@ import { createDocker, DockerError } from "./docker.ts";
 import { createStreamHost, type StreamMethod } from "./stream-host.ts";
 import { FilesError, filesPolicy, type createFiles } from "./files.ts";
 import { ServiceError, type createService } from "./service.ts";
+import { NginxError, type createNginx } from "./nginx.ts";
 import { detectWebroot } from "./webroot.ts";
 import type { createEndpoints } from "./endpoint.ts";
 import {
@@ -22,6 +23,8 @@ import {
   dockerOperations,
   fsMethods,
   fsOperations,
+  nginxMethods,
+  nginxOperations,
   serviceMethods,
   serviceOperations,
 } from "@unpanel/protocol";
@@ -92,6 +95,8 @@ export function connectAgent(options: {
   files?: ReturnType<typeof createFiles> | null;
   /** Service methods, when this node runs systemd. */
   service?: ReturnType<typeof createService> | null;
+  /** Nginx site methods, on Linux. */
+  nginx?: ReturnType<typeof createNginx> | null;
   /** Capabilities reported in addition to the built-in ones, e.g. `term` when it loaded. */
   capabilities?: { name: string; meta?: Record<string, unknown> }[];
 }): { stop: () => void } {
@@ -378,29 +383,36 @@ export function connectAgent(options: {
           ? serviceOperations.find((value) => serviceMethods[value].name === frame.m)
           : undefined;
       if (frame.t === "req" && serviceOperation) {
-        const replySocket = socket;
-        const reply = (result: Extract<TextFrame, { t: "res" }>): void => {
-          if (replySocket?.readyState === WebSocket.OPEN) replySocket.send(encodeTextFrame(result));
-        };
-        void (
+        answer(
+          socket,
+          frame.id,
           options.service
             ? options.service.run(serviceOperation, frame.p)
             : Promise.reject(
                 new ServiceError("E_CAPABILITY_MISSING", "systemd is not running on this machine."),
-              )
-        )
-          .then((r) => reply({ t: "res", id: frame.id, ok: true, r }))
-          .catch((error: unknown) =>
-            reply({
-              t: "res",
-              id: frame.id,
-              ok: false,
-              e: {
-                code: error instanceof ServiceError ? error.code : "E_EXTERNAL",
-                msg: error instanceof Error ? error.message : "The service request failed.",
-              },
-            }),
-          );
+              ),
+          "The service request failed.",
+        );
+        return;
+      }
+      const nginxOperation =
+        frame.t === "req"
+          ? nginxOperations.find((value) => nginxMethods[value].name === frame.m)
+          : undefined;
+      if (frame.t === "req" && nginxOperation) {
+        answer(
+          socket,
+          frame.id,
+          options.nginx
+            ? options.nginx.run(nginxOperation, frame.p)
+            : Promise.reject(
+                new NginxError(
+                  "E_CAPABILITY_MISSING",
+                  "Nginx sites are managed on Linux servers only.",
+                ),
+              ),
+          "The Nginx request failed.",
+        );
         return;
       }
       if (frame.t === "req" && !agentMethods.has(frame.m)) {
@@ -527,6 +539,34 @@ export function connectAgent(options: {
       socket?.close();
     },
   };
+}
+
+/** Replies to one request with a module's result, or with its error and protocol code. */
+function answer(
+  socket: WebSocket | undefined,
+  id: Extract<TextFrame, { t: "req" }>["id"],
+  work: Promise<unknown>,
+  fallback: string,
+): void {
+  const reply = (result: Extract<TextFrame, { t: "res" }>): void => {
+    if (socket?.readyState === WebSocket.OPEN) socket.send(encodeTextFrame(result));
+  };
+  void work
+    .then((r) => reply({ t: "res", id, ok: true, r }))
+    .catch((error: unknown) =>
+      reply({
+        t: "res",
+        id,
+        ok: false,
+        e: {
+          code:
+            error instanceof ServiceError || error instanceof NginxError
+              ? error.code
+              : "E_EXTERNAL",
+          msg: error instanceof Error ? error.message : fallback,
+        },
+      }),
+    );
 }
 
 function toBytes(data: RawData): Uint8Array {

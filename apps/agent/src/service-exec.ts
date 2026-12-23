@@ -52,50 +52,61 @@ const environment = (): NodeJS.ProcessEnv => ({
   SYSTEMD_LESS: "",
 });
 
-export const execSystemd: ServiceExec = (file, args, options) =>
-  new Promise((resolve, reject) => {
-    const child = execFile(
-      file,
-      [...args],
-      {
-        encoding: "utf8",
-        env: environment(),
-        timeout: options.timeoutMs,
-        maxBuffer: options.maxBytes,
-        windowsHide: true,
-      },
-      (error, stdout, stderr) => {
-        if (!error) {
-          resolve({ code: 0, stdout, stderr });
-          return;
-        }
-        const failure = error as NodeJS.ErrnoException & { killed?: boolean };
-        if (failure.code === "ENOENT" || failure.code === "EACCES") {
-          reject(
-            new ServiceError(
-              "E_UNSUPPORTED",
-              `${file} is not available on this machine. Services need systemd.`,
-            ),
-          );
-        } else if (failure.code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER" && options.allowOverflow) {
-          resolve({ code: 0, stdout, stderr, overflow: true });
-        } else if (failure.code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER") {
-          reject(
-            new ServiceError("E_EXTERNAL", "systemd returned too much data. Narrow the request."),
-          );
-        } else if (failure.killed) {
-          reject(
-            new ServiceError(
-              "E_TIMEOUT",
-              `systemd did not answer within ${Math.ceil(options.timeoutMs / 1000)} seconds. A requested change may still complete; refresh before retrying.`,
-            ),
-          );
-        } else if (typeof failure.code === "number") {
-          resolve({ code: failure.code, stdout, stderr });
-        } else {
-          reject(new ServiceError("E_EXTERNAL", `Could not run ${file}: ${failure.message}`));
-        }
-      },
-    );
-    child.stdin?.end();
-  });
+/** What a run that fails says to the user. The programs differ; the handling does not. */
+export interface ExecWording {
+  error(code: ErrorCode, message: string): Error;
+  unavailable(file: string): string;
+  overflow: string;
+  timeout(seconds: number): string;
+}
+
+export function createExec(wording: ExecWording): ServiceExec {
+  return (file, args, options) =>
+    new Promise((resolve, reject) => {
+      const child = execFile(
+        file,
+        [...args],
+        {
+          encoding: "utf8",
+          env: environment(),
+          timeout: options.timeoutMs,
+          maxBuffer: options.maxBytes,
+          windowsHide: true,
+        },
+        (error, stdout, stderr) => {
+          if (!error) {
+            resolve({ code: 0, stdout, stderr });
+            return;
+          }
+          const failure = error as NodeJS.ErrnoException & { killed?: boolean };
+          if (failure.code === "ENOENT" || failure.code === "EACCES") {
+            reject(wording.error("E_UNSUPPORTED", wording.unavailable(file)));
+          } else if (
+            failure.code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER" &&
+            options.allowOverflow
+          ) {
+            resolve({ code: 0, stdout, stderr, overflow: true });
+          } else if (failure.code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER") {
+            reject(wording.error("E_EXTERNAL", wording.overflow));
+          } else if (failure.killed) {
+            reject(
+              wording.error("E_TIMEOUT", wording.timeout(Math.ceil(options.timeoutMs / 1000))),
+            );
+          } else if (typeof failure.code === "number") {
+            resolve({ code: failure.code, stdout, stderr });
+          } else {
+            reject(wording.error("E_EXTERNAL", `Could not run ${file}: ${failure.message}`));
+          }
+        },
+      );
+      child.stdin?.end();
+    });
+}
+
+export const execSystemd: ServiceExec = createExec({
+  error: (code, message) => new ServiceError(code, message),
+  unavailable: (file) => `${file} is not available on this machine. Services need systemd.`,
+  overflow: "systemd returned too much data. Narrow the request.",
+  timeout: (seconds) =>
+    `systemd did not answer within ${seconds} seconds. A requested change may still complete; refresh before retrying.`,
+});

@@ -8,8 +8,9 @@ import { chmod, mkdir, readFile, realpath, rmdir, stat, unlink, writeFile } from
 import { request as httpRequest, type IncomingMessage } from "node:http";
 import { request as httpsRequest } from "node:https";
 import { createServer } from "node:net";
-import { dirname, join, resolve } from "node:path";
+import { join, resolve } from "node:path";
 import type { Http01Detection } from "@unpanel/protocol";
+import { parseNginxDump, type Directive } from "./nginx-parse.ts";
 
 // Web root validation for HTTP-01 when a web server already owns port 80.
 // See modules/certificates.md §3.2.1.
@@ -32,7 +33,14 @@ const CHALLENGE_PATH = "/.well-known/acme-challenge/";
 const SYSTEM = ["/proc", "/sys", "/dev", "/boot", "/etc"];
 const DEFAULT_ROOTS = ["/var/www/html", "/usr/share/nginx/html"];
 const MAX_PROBES = 4;
-const BINARY_DIRS = ["/usr/sbin", "/usr/bin", "/sbin", "/bin", "/usr/local/sbin", "/usr/local/bin"];
+export const BINARY_DIRS = [
+  "/usr/sbin",
+  "/usr/bin",
+  "/sbin",
+  "/bin",
+  "/usr/local/sbin",
+  "/usr/local/bin",
+];
 
 const within = (path: string, root: string): boolean =>
   path === root || path.startsWith(root === "/" ? "/" : `${root}/`);
@@ -51,137 +59,6 @@ export function nameMatches(name: string, domain: string): boolean {
   if (value.startsWith(".")) return domain === value.slice(1) || domain.endsWith(value);
   if (value.endsWith(".*")) return domain.startsWith(value.slice(0, -1));
   return value === domain;
-}
-
-interface Directive {
-  name: string;
-  args: string[];
-  file: string;
-  line: number;
-  block?: Directive[];
-}
-
-/** Splits `nginx -T` output into file contents, keyed by path, in dump order. */
-export function splitNginxDump(dump: string): Map<string, string> {
-  const files = new Map<string, string>();
-  const marker = /^# configuration file (.+):$/gm;
-  const starts = [...dump.matchAll(marker)];
-  starts.forEach((match, index) => {
-    const from = (match.index ?? 0) + match[0].length + 1;
-    const to = starts[index + 1]?.index ?? dump.length;
-    files.set(match[1] ?? "", dump.slice(from, to));
-  });
-  return files;
-}
-
-function parseNginx(text: string, file: string): Directive[] {
-  let at = 0;
-  let line = 1;
-  const word = (): { value: string; line: number } | null => {
-    while (at < text.length) {
-      const char = text[at];
-      if (char === "\n") line += 1;
-      if (char === "#") {
-        while (at < text.length && text[at] !== "\n") at += 1;
-        continue;
-      }
-      if (!/\s/.test(char ?? "")) break;
-      at += 1;
-    }
-    if (at >= text.length) return null;
-    const start = line;
-    const char = text[at] ?? "";
-    if (char === "{" || char === "}" || char === ";") {
-      at += 1;
-      return { value: char, line: start };
-    }
-    let value = "";
-    if (char === '"' || char === "'") {
-      at += 1;
-      while (at < text.length && text[at] !== char) {
-        if (text[at] === "\\" && at + 1 < text.length) at += 1;
-        if (text[at] === "\n") line += 1;
-        value += text[at];
-        at += 1;
-      }
-      at += 1;
-      return { value, line: start };
-    }
-    while (at < text.length && !/[\s;{}]/.test(text[at] ?? "")) {
-      // `${var}` keeps its braces inside the word.
-      if (text[at] === "$" && text[at + 1] === "{") {
-        const close = text.indexOf("}", at);
-        if (close < 0) break;
-        value += text.slice(at, close + 1);
-        at = close + 1;
-        continue;
-      }
-      value += text[at];
-      at += 1;
-    }
-    return { value, line: start };
-  };
-  const block = (): Directive[] => {
-    const directives: Directive[] = [];
-    let current: Directive | null = null;
-    for (let token = word(); token; token = word()) {
-      if (token.value === "}") return directives;
-      if (!current) {
-        current = { name: token.value, args: [], file, line: token.line };
-        continue;
-      }
-      if (token.value === ";") {
-        directives.push(current);
-        current = null;
-      } else if (token.value === "{") {
-        current.block = block();
-        directives.push(current);
-        current = null;
-      } else current.args.push(token.value);
-    }
-    return directives;
-  };
-  return block();
-}
-
-function globPattern(pattern: string): RegExp {
-  const source = pattern
-    .split("")
-    .map((char) =>
-      char === "*"
-        ? "[^/]*"
-        : char === "?"
-          ? "[^/]"
-          : /[\\^$.|+(){}[\]]/.test(char)
-            ? `\\${char}`
-            : char,
-    )
-    .join("");
-  return new RegExp(`^${source}$`);
-}
-
-/** Parses a whole `nginx -T` dump, inlining `include` the way nginx does. */
-export function parseNginxDump(dump: string): Directive[] {
-  const files = splitNginxDump(dump);
-  const main = [...files.keys()][0];
-  if (!main) return [];
-  const prefix = dirname(main);
-  const expand = (directives: Directive[], depth: number): Directive[] =>
-    directives.flatMap((directive) => {
-      if (directive.name === "include" && directive.args[0]) {
-        if (depth > 10) return [];
-        const target = resolve(prefix, directive.args[0]);
-        const pattern = globPattern(target);
-        return [...files.keys()]
-          .filter((path) => pattern.test(path))
-          .sort()
-          .flatMap((path) => expand(parseNginx(files.get(path) ?? "", path), depth + 1));
-      }
-      return directive.block
-        ? [{ ...directive, block: expand(directive.block, depth) }]
-        : [directive];
-    });
-  return expand(parseNginx(files.get(main) ?? "", main), 0);
 }
 
 function listenPort(args: string[]): { port: number; isDefault: boolean } | null {
@@ -321,11 +198,11 @@ export function apacheDocumentRoot(
   return null;
 }
 
-/** The program owning a TCP listener on port 80 in `ss -Hltnp` output. */
-export function portOwner(output: string): string | null {
+/** The program owning a TCP listener on `port` in `ss -Hltnp` output. */
+export function portOwner(output: string, port = 80): string | null {
   for (const line of output.split("\n")) {
     const columns = line.trim().split(/\s+/);
-    if (!columns[3]?.endsWith(":80")) continue;
+    if (!columns[3]?.endsWith(`:${port}`)) continue;
     const program = /users:\(\("([^"]+)"/.exec(line)?.[1];
     if (program) return program.slice(0, 64);
   }

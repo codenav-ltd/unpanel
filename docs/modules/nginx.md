@@ -26,13 +26,14 @@ One file per site, `<conf dir>/conf.d/unpanel-<slug>.conf`, and nothing shared: 
 ```
 
 - `hash` (in requests) covers the whole file; the header's checksum covers the body and answers "was this edited by hand?" (`modified`).
+- Saving a site as disabled skips the folder, certificate and port checks, so a site whose files have vanished can still be switched off.
 - A file whose description is missing or fails validation is listed with `spec: null`. It can be removed, not edited.
 - `/var/www/unpanel-acme` (0755) answers `/.well-known/acme-challenge/` on every managed site, on both ports. `certbot --webroot -w /var/www/unpanel-acme` works on any node, and the Certificates page finds the folder by itself on the panel's own machine.
 
 ### 0.2 Applying a change
 
 1. One change at a time per node; a second one answers `E_BUSY`.
-2. Refuse before writing: `E_CAPABILITY_MISSING` without Nginx, `E_PRECONDITION` when Nginx does not load `conf.d`, a static root is a system or Unpanel folder (same deny list as Files, plus `/`, `/etc`, `/root`, `/proc`, `/sys`, `/dev`, `/boot`) or is not a folder, or a certificate file is missing; `E_CONFLICT` when the file's hash is not `expectedHash` or a new slug is taken (enabled or disabled); `E_NOT_FOUND` when the site to change is gone.
+2. Refuse before writing: `E_CAPABILITY_MISSING` without Nginx, `E_PRECONDITION` when Nginx does not load `conf.d`, a static root is, or contains, a system or Unpanel folder (same deny list as Files, plus `/`, `/etc`, `/root`, `/proc`, `/sys`, `/dev`, `/boot`; so `/var` and `/var/lib` are refused too) or is not a folder, a certificate file is missing, or a running Nginx would need port 80 or 443 while another program holds it (`nginx -t` ignores that and the failed reload only reaches the error log); `E_CONFLICT` when the file's hash is not `expectedHash` or a new slug is taken (enabled or disabled); `E_NOT_FOUND` when the site to change is gone.
 3. Back up the current file, write the new one to a temporary name outside the include pattern, then rename it over.
 4. `nginx -t`. If it fails, put the previous files back and test again: the answer is `status: "rejected"` with the output, and `alreadyBroken` says whether the second test failed too.
 5. Reload through systemd when it manages Nginx, otherwise `nginx -s reload`. If the reload fails or Nginx is not running a second later, put the files back, reload again and answer `rejected`. If Nginx was not running to begin with, keep the change, do not start it, and answer `reloaded: false`.
