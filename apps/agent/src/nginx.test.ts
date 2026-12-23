@@ -25,7 +25,8 @@ import type {
   NginxSiteSpec,
 } from "@unpanel/protocol";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { createNginx } from "./nginx.ts";
+import { parseNginxFile } from "./nginx-parse.ts";
+import { createNginx, type NginxOptions } from "./nginx.ts";
 import type { ServiceExec } from "./service-exec.ts";
 
 /** A self-signed leaf for app.example.com followed by another certificate, as in a full chain. */
@@ -62,6 +63,8 @@ let server: {
   rejects: string | null;
   /** The test fails while no loaded file contains this, so removing it breaks the whole. */
   requires: string | null;
+  /** Runs when Unpanel asks who holds a port, after it has read the file to change. */
+  onPorts: () => Promise<void>;
   /** Runs at the start of each `-t`. */
   onTest: () => Promise<void>;
   /** Listening programs by port, as `ss` names them. */
@@ -109,6 +112,7 @@ const exec: ServiceExec = async (file, args) => {
   const ok = (stdout = "", stderr = "") => ({ code: 0, stdout, stderr });
   const fail = (stderr: string) => ({ code: 1, stdout: "", stderr });
   if (file === "ss") {
+    await server.onPorts();
     const port = Number(/^sport = :(\d+)$/.exec(args[1] ?? "")?.[1]);
     const program = server.ports[port];
     return ok(
@@ -148,7 +152,7 @@ const exec: ServiceExec = async (file, args) => {
   }
 };
 
-const agent = (binaryDirs = [join(root, "sbin")]) =>
+const agent = (binaryDirs = [join(root, "sbin")], options: NginxOptions = {}) =>
   createNginx({
     exec,
     binaryDirs,
@@ -164,6 +168,7 @@ const agent = (binaryDirs = [join(root, "sbin")]) =>
     isNginxProcess: async (pid) => pid === 4242 && server.running,
     delay: async () => {},
     now: () => Date.UTC(2026, 11, 23),
+    ...options,
   });
 
 let nginx: ReturnType<typeof agent>;
@@ -189,6 +194,7 @@ beforeEach(async () => {
     reload: "ok",
     rejects: null,
     requires: null,
+    onPorts: async () => {},
     onTest: async () => {},
     ports: { 80: "nginx" },
     calls: [],
@@ -405,6 +411,95 @@ describe("changing sites", () => {
     expect(await readdir(confD)).toEqual(["user.conf"]);
   });
 
+  it("can take sites with the same fault out of use one by one", async () => {
+    const a = await saved(site());
+    const b = await saved(site({ slug: "other", serverNames: ["other.example.com"] }));
+    server.rejects = "proxy_pass";
+    server.calls = [];
+    const disabled = await apply(site({ enabled: false }), a);
+    expect(disabled).toMatchObject({
+      status: "applied",
+      reloaded: false,
+      stillFailing: expect.stringContaining("[emerg]"),
+    });
+    expect(await readdir(confD)).toEqual(["unpanel-app.conf.disabled", "unpanel-other.conf"]);
+    expect(reloads()).toBe(0);
+    // The last fault goes with this one, so the test passes and Nginx reloads.
+    expect(await nginx.run("remove", { slug: "other", expectedHash: b })).toMatchObject({
+      status: "applied",
+      reloaded: true,
+    });
+  });
+
+  it("switches a site off while Nginx does not load the folder", async () => {
+    const hash = await saved(site());
+    await writeFile(join(etc, "nginx.conf"), mainConfig("  include sites-enabled/*;"));
+    await expect(apply(site(), hash)).rejects.toMatchObject({ code: "E_PRECONDITION" });
+    await saved(site({ enabled: false }), hash);
+  });
+
+  it("keeps an edit saved while the change was being prepared", async () => {
+    const hash = await saved(site());
+    server.onPorts = () => writeFile(enabledFile(), "# mine\n");
+    await expect(apply(site({ serverNames: ["new.example.com"] }), hash)).rejects.toMatchObject({
+      code: "E_CONFLICT",
+    });
+    expect(await read(enabledFile())).toBe("# mine\n");
+  });
+
+  it.each([
+    ["an edit", true],
+    ["a new site", false],
+  ])("undoes %s the agent did not live to test", async (_, existed) => {
+    const hash = existed ? await saved(site()) : null;
+    const before = await snapshot();
+    let reached = (): void => undefined;
+    const testing = new Promise<void>((done) => (reached = done));
+    // The agent dies here: this change never gets an answer.
+    server.onTest = () => {
+      reached();
+      return new Promise(() => undefined);
+    };
+    void apply(site({ serverNames: ["new.example.com"] }), hash);
+    await testing;
+    expect(await snapshot()).not.toEqual(before);
+    server.onTest = async () => {};
+    await agent().recover();
+    expect(await snapshot()).toEqual(before);
+    expect(await readdir(join(root, "backups"))).not.toContain(".change-in-progress.json");
+  });
+
+  it("leaves a file alone that someone edited after the interrupted change", async () => {
+    let reached = (): void => undefined;
+    const testing = new Promise<void>((done) => (reached = done));
+    server.onTest = () => {
+      reached();
+      return new Promise(() => undefined);
+    };
+    void apply(site());
+    await testing;
+    await writeFile(enabledFile(), "# mine\n");
+    await agent().recover();
+    expect(await read(enabledFile())).toBe("# mine\n");
+  });
+
+  it("leaves nothing to recover after a finished change", async () => {
+    const hash = await saved(site());
+    server.rejects = "bad.example.com";
+    await apply(site({ serverNames: ["bad.example.com"] }), hash);
+    const before = await snapshot();
+    expect(await readdir(join(root, "backups"))).toEqual(["app"]);
+    await agent().recover();
+    expect(await snapshot()).toEqual(before);
+  });
+
+  it("notices an edit to the description alone", async () => {
+    await saved(site());
+    const text = await read(enabledFile());
+    await writeFile(enabledFile(), text.replace("127.0.0.1:3000", "127.0.0.1:9999"));
+    expect((await sites()).managed).toMatchObject([{ modified: true }]);
+  });
+
   it.each([
     ["the reload command fails", "fails", "Job for nginx.service failed."],
     ["Nginx stops after the reload", "dies", "Nginx stopped after the reload."],
@@ -511,8 +606,10 @@ describe("changing sites", () => {
     const target = join(root, "target");
     await writeFile(target, "server { server_name linked.example.com; }\n");
     await symlink(target, enabledFile());
-    await expect(apply(site())).rejects.toMatchObject({ code: "E_CONFLICT" });
-    await expect(nginx.run("read", { slug: "app" })).rejects.toMatchObject({ code: "E_CONFLICT" });
+    await expect(apply(site())).rejects.toMatchObject({ code: "E_PRECONDITION" });
+    await expect(nginx.run("read", { slug: "app" })).rejects.toMatchObject({
+      code: "E_PRECONDITION",
+    });
     expect((await lstat(enabledFile())).isSymbolicLink()).toBe(true);
     expect(await read(target)).toBe("server { server_name linked.example.com; }\n");
     const { managed, other } = await sites();
@@ -580,6 +677,35 @@ describe("static sites and certificates", () => {
       });
     }
     expect(await readdir(confD)).toEqual([]);
+  });
+
+  it("keeps to the folders Files may reach", async () => {
+    await mkdir(join(root, "srv/app"), { recursive: true });
+    await mkdir(join(root, "html"));
+    await symlink(join(root, "html"), join(root, "srv/link"));
+    nginx = agent(undefined, { staticRoots: [join(root, "srv")] });
+    for (const path of [join(root, "html"), join(root, "srv/link")]) {
+      await expect(apply(files(path))).rejects.toMatchObject({
+        code: "E_PRECONDITION",
+        message: expect.stringContaining("UNPANEL_FILES_ALLOW"),
+      });
+    }
+    const hash = await saved(files(join(root, "srv/app")));
+    nginx = agent(undefined, { staticRoots: [] });
+    await expect(apply(files(join(root, "srv/app")), hash)).rejects.toMatchObject({
+      message: expect.stringContaining("Files is turned off"),
+    });
+    await saved(files(join(root, "srv/app"), false), hash);
+  });
+
+  it("explains a linked ACME folder instead of calling it a conflict", async () => {
+    await mkdir(join(root, "www"));
+    await mkdir(join(root, "html"));
+    await symlink(join(root, "html"), join(root, "www/unpanel-acme"));
+    await expect(apply(site())).rejects.toMatchObject({
+      code: "E_PRECONDITION",
+      message: expect.stringContaining("is a link"),
+    });
   });
 
   it("can disable a site whose folder has vanished", async () => {
@@ -658,6 +784,21 @@ describe("ports", () => {
 });
 
 describe("reading", () => {
+  it("does not take quoted braces and semicolons for syntax", async () => {
+    await writeFile(
+      join(etc, "nginx.conf"),
+      mainConfig(`  log_format json '{' '"t":"$time_iso8601";' '}';\n  include conf.d/*.conf;`),
+    );
+    expect(await nginx.run("status", {})).toMatchObject({ loadsSites: true });
+    await writeFile(join(confD, "user.conf"), "server {\n  listen 80;\n  server_name u.test;\n}\n");
+    expect((await sites()).other).toMatchObject([{ serverNames: ["u.test"] }]);
+  });
+
+  it("gets past an unclosed variable", () => {
+    const parsed = parseNginxFile("set $x ${foo;\nlisten 80;\n", "nginx.conf");
+    expect(parsed[0]).toMatchObject({ name: "set" });
+  });
+
   it("lists other server blocks, and says when it cannot", async () => {
     await writeFile(
       join(confD, "default.conf"),

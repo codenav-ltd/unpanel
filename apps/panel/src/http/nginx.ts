@@ -18,6 +18,8 @@ import {
 type ApplyParams = { spec: NginxSiteSpec; expectedHash: string | null };
 
 const PUT_BACK = "Nginx refused it and the previous configuration is back in place.";
+const FAILING =
+  "The configuration still fails its test for another reason, so Nginx was not reloaded.";
 const WAITS = "Nginx is not running, so this takes effect when it starts.";
 
 /** The sentence for a change to a site's file. `stopped`: saved while Nginx is not running. */
@@ -28,7 +30,9 @@ function siteSentence(
   if (outcome.status === "failed") return said.failed;
   if (outcome.status === "rejected") return `${said.failed} ${PUT_BACK}`;
   const result = outcome.result as NginxChangeResult;
-  return result.status === "applied" && !result.reloaded ? said.stopped : said.done;
+  if (result.status !== "applied") return said.failed;
+  if (result.stillFailing !== undefined) return `${said.done} ${FAILING}`;
+  return result.reloaded ? said.done : said.stopped;
 }
 
 function reloadSentence(outcome: ChangeOutcome): string {

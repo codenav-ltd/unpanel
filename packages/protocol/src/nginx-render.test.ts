@@ -36,7 +36,7 @@ const withTarget = (target: unknown) => nginxSiteSpec.safeParse({ ...proxy, targ
 describe("renderNginxSite", () => {
   it("renders a WebSocket proxy over plain HTTP", () => {
     expect(renderNginxSite(proxy, "1.26.2")).toMatchInlineSnapshot(`
-      "map $http_upgrade $unpanel_my_app_upgrade {
+      "map $http_upgrade $unpanel_upgrade_ef484009 {
         default upgrade;
         "" "";
       }
@@ -65,7 +65,7 @@ describe("renderNginxSite", () => {
           proxy_set_header X-Forwarded-Proto $scheme;
           proxy_set_header X-Forwarded-Host $host;
           proxy_set_header Upgrade $http_upgrade;
-          proxy_set_header Connection $unpanel_my_app_upgrade;
+          proxy_set_header Connection $unpanel_upgrade_ef484009;
           proxy_read_timeout 60s;
           proxy_send_timeout 60s;
         }
@@ -76,7 +76,7 @@ describe("renderNginxSite", () => {
 
   it("serves HTTPS and redirects HTTP, keeping certificate validation on port 80", () => {
     expect(renderNginxSite({ ...proxy, tls }, "1.26.2")).toMatchInlineSnapshot(`
-      "map $http_upgrade $unpanel_my_app_upgrade {
+      "map $http_upgrade $unpanel_upgrade_ef484009 {
         default upgrade;
         "" "";
       }
@@ -130,13 +130,23 @@ describe("renderNginxSite", () => {
           proxy_set_header X-Forwarded-Proto $scheme;
           proxy_set_header X-Forwarded-Host $host;
           proxy_set_header Upgrade $http_upgrade;
-          proxy_set_header Connection $unpanel_my_app_upgrade;
+          proxy_set_header Connection $unpanel_upgrade_ef484009;
           proxy_read_timeout 60s;
           proxy_send_timeout 60s;
         }
       }
       "
     `);
+  });
+
+  it("keeps the variable short enough for Nginx's default hash bucket, whatever the name", () => {
+    // Nginx needs `len + 2` rounded up to 8, plus 16 bytes, to fit in 64. The `$` is not stored.
+    const variables = ["a".repeat(48), `${"a".repeat(47)}b`, "a-b", "a"].map((slug) => {
+      const text = renderNginxSite({ ...proxy, slug }, "1.24.0");
+      return /map \$http_upgrade \$(\S+) \{/.exec(text)?.[1] ?? "";
+    });
+    expect(new Set(variables).size).toBe(4);
+    for (const name of variables) expect(name).toMatch(/^[a-z0-9_]{1,46}$/);
   });
 
   it("uses the HTTP/2 syntax the installed version understands", () => {

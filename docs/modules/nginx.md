@@ -1,6 +1,6 @@
 # Module · Nginx
 
-> Status: §0 is v1 (in progress since 2026-12-23); the sections after it are the earlier Draft and stay as the wider design. Where they differ, §0 and [ADR-0014](../adr/0014-nginx-sites-live-on-the-node.md) win. · Agent module: `nginx` · Capability: `nginx` · External details: [kb/nginx.md](../kb/nginx.md)
+> Status: §0 is v1 (built 2026-12-23, checked on a real node, not released yet); the sections after it are the earlier Draft and stay as the wider design. Where they differ, §0 and [ADR-0014](../adr/0014-nginx-sites-live-on-the-node.md) win. · Agent module: `nginx` · Capability: `nginx` · External details: [kb/nginx.md](../kb/nginx.md)
 
 ## 0. v1 scope (2026-12-23)
 
@@ -17,25 +17,25 @@ Contract: `packages/protocol/src/methods/nginx.ts` and the renderer `nginx-rende
 
 ### 0.1 Files
 
-One file per site, `<conf dir>/conf.d/unpanel-<slug>.conf`, and nothing shared: the WebSocket `map` has a per-site variable and TLS settings are inline, so no include or map can clash with the user's. A disabled site is the same file named `unpanel-<slug>.conf.disabled`, which `conf.d/*.conf` does not match. The header:
+One file per site, `<conf dir>/conf.d/unpanel-<slug>.conf`, and nothing shared: the WebSocket `map` has a per-site variable (`$unpanel_upgrade_<8 hex of the slug's hash>`; the slug itself made it too long for Nginx's default `variables_hash_bucket_size` from 31 characters on) and TLS settings are inline, so no include or map can clash with the user's. A disabled site is the same file named `unpanel-<slug>.conf.disabled`, which `conf.d/*.conf` does not match. The header:
 
 ```nginx
 # Managed by Unpanel. Edits made here are detected, and replaced when the site is next saved.
 # unpanel-site: {"slug":"my-app",...}
-# unpanel-sha256: <hash of everything below this line>
+# unpanel-sha256: <hash of the description line and everything below this line>
 ```
 
-- `hash` (in requests) covers the whole file; the header's checksum covers the body and answers "was this edited by hand?" (`modified`).
-- Saving a site as disabled skips the folder, certificate and port checks, so a site whose files have vanished can still be switched off.
+- `hash` (in requests) covers the whole file; the header's checksum covers the description and the body and answers "was this edited by hand?" (`modified`).
+- Saving a site as disabled skips the folder, certificate, port and `conf.d` include checks, so a site whose files have vanished can still be switched off.
 - A file whose description is missing or fails validation is listed with `spec: null`. It can be removed, not edited.
-- `/var/www/unpanel-acme` (0755) answers `/.well-known/acme-challenge/` on every managed site, on both ports. `certbot --webroot -w /var/www/unpanel-acme` works on any node, and the Certificates page finds the folder by itself on the panel's own machine.
+- `/var/www/unpanel-acme` (0755) answers `/.well-known/acme-challenge/` on every managed site, on both ports. `certbot --webroot -w /var/www/unpanel-acme` works on any node. The page suggests it with `--deploy-hook "systemctl reload nginx"`: a renewal replaces the files, but a running Nginx keeps the old certificate until it reloads. The Certificates page finds the folder by itself on the panel's own machine.
 
 ### 0.2 Applying a change
 
 1. One change at a time per node; a second one answers `E_BUSY`.
-2. Refuse before writing: `E_CAPABILITY_MISSING` without Nginx, `E_PRECONDITION` when Nginx does not load `conf.d`, a static root is, or contains, a system or Unpanel folder (same deny list as Files, plus `/`, `/etc`, `/root`, `/proc`, `/sys`, `/dev`, `/boot`; so `/var` and `/var/lib` are refused too) or is not a folder, a certificate file is missing, or a running Nginx would need port 80 or 443 while another program holds it (`nginx -t` ignores that and the failed reload only reaches the error log); `E_CONFLICT` when the file's hash is not `expectedHash` or a new slug is taken (enabled or disabled); `E_NOT_FOUND` when the site to change is gone.
-3. Back up the current file, write the new one to a temporary name outside the include pattern, then rename it over.
-4. `nginx -t`. If it fails, put the previous files back and test again: the answer is `status: "rejected"` with the output, and `alreadyBroken` says whether the second test failed too.
+2. Refuse before writing: `E_CAPABILITY_MISSING` without Nginx, `E_PRECONDITION` when Nginx does not load `conf.d`, a static root is, or contains, a system or Unpanel folder (same deny list as Files, plus `/`, `/etc`, `/root`, `/proc`, `/sys`, `/dev`, `/boot`; so `/var` and `/var/lib` are refused too) or is not a folder, or is outside what Files may reach on this node (`UNPANEL_FILES_ALLOW`, or `UNPANEL_FILES=off`, which refuses every folder), a certificate file is missing, a managed name or `/var/www/unpanel-acme` is a link, or a running Nginx would need port 80 or 443 while another program holds it (`nginx -t` ignores that and the failed reload only reaches the error log); `E_CONFLICT` when the file's hash is not `expectedHash` or a new slug is taken (enabled or disabled); `E_NOT_FOUND` when the site to change is gone.
+3. Back up the current file, write the new one to a temporary name outside the include pattern, then rename it over. The file is read again just before writing, so an edit saved in the meantime is an `E_CONFLICT`. From the first write until the test passes, `backups/nginx/.change-in-progress.json` holds the previous files: an agent that starts and finds it puts them back, unless someone has edited the site since. Without it, a crash in those seconds would leave an untested file for Nginx's next start.
+4. `nginx -t`. If it fails, put the previous files back and test again: the answer is `status: "rejected"` with the output, and `alreadyBroken` says whether the second test failed too. One exception: when both tests fail, a removal or a save as disabled is kept, Nginx is not reloaded, and the answer is `applied` with `stillFailing` holding the output. Two sites that lost the same certificate would otherwise keep each other from being switched off.
 5. Reload through systemd when it manages Nginx, otherwise `nginx -s reload`. If the reload fails or Nginx is not running a second later, put the files back, reload again and answer `rejected`. If Nginx was not running to begin with, keep the change, do not start it, and answer `reloaded: false`.
 
 Removing follows the same steps. `[warn]` lines (such as `conflicting server name`) come back as `warnings`; they do not stop a change.

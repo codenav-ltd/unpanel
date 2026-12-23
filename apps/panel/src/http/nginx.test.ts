@@ -281,6 +281,14 @@ describe("nginx API", () => {
     ]);
   });
 
+  it("says when a site was taken out of use but the configuration still fails", async () => {
+    outcome = () => ({ ...applied, reloaded: false, stillFailing: "nginx: [emerg] secret path" });
+    await post("remove", { slug: "my-app", expectedHash: hash });
+    expect(details()).toEqual([
+      "Removed site my-app. The configuration still fails its test for another reason, so Nginx was not reloaded.",
+    ]);
+  });
+
   it("answers a rejected change with 200 and audits it as an error", async () => {
     outcome = () => rejected;
     for (const [operation, body] of requests.filter(([name]) => nginxWrites.includes(name))) {

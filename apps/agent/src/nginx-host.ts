@@ -13,7 +13,7 @@ import { portOwner } from "./webroot.ts";
 // The Nginx program on this machine: where it is, what it loads, whether it runs, and reloading it.
 
 // Together these keep the longest change (read, test, reload, undo, test, reload) under the
-// panel's 90 seconds.
+// panel's 110 seconds.
 const QUERY_TIMEOUT_MS = 5000;
 const TEST_TIMEOUT_MS = 15_000;
 const RELOAD_TIMEOUT_MS = 15_000;

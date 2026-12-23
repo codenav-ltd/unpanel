@@ -76,7 +76,7 @@ The node-local policy lives in the agent's `agent.env` and takes effect when the
 |---|---|---|
 | `UNPANEL_FILES` | on | `off` (or `0`, `false`, `no`) turns the file manager off on this node |
 | `UNPANEL_FILES_DENY` | empty | Comma-separated absolute paths added to the built-in deny list |
-| `UNPANEL_FILES_ALLOW` | empty | When set, only these paths and what is below them are reachable |
+| `UNPANEL_FILES_ALLOW` | empty | When set, only these paths and what is below them are reachable. Folders published by Nginx sites follow it too, and `UNPANEL_FILES=off` refuses them all ([nginx.md](./nginx.md) §0.2) |
 
 The built-in deny list protects the trust anchors of Unpanel itself and the password hashes: `/etc/unpanel-agent`, `/var/lib/unpanel-agent`, `/etc/unpanel`, `/var/lib/unpanel`, `/etc/shadow`, `/etc/gshadow`. The agent reports the `fs` capability when files are on (`meta.allow` lists the allowed roots when `UNPANEL_FILES_ALLOW` is set). These rules are guard rails against mistakes and a stolen panel session, not a sandbox: an admin who opens a terminal is root.
 

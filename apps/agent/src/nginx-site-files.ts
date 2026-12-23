@@ -31,6 +31,8 @@ export interface SiteFile {
   enabled: boolean;
   bytes: Buffer;
   mode: number;
+  uid: number;
+  gid: number;
   mtimeMs: number;
 }
 
@@ -50,11 +52,15 @@ export const sitePath = (siteDir: string, slug: string, enabled: boolean): strin
 export const currentFile = (files: SiteFiles): SiteFile | null => files.enabled ?? files.disabled;
 
 export function composeSiteFile(spec: NginxSiteSpec, nginxVersion: string): Buffer {
+  const description = `${DESCRIPTION}${JSON.stringify(spec)}`;
   const body = renderNginxSite(spec, nginxVersion);
   return Buffer.from(
-    `${BANNER}\n${DESCRIPTION}${JSON.stringify(spec)}\n${CHECKSUM}${sha256(body)}\n${body}`,
+    `${BANNER}\n${description}\n${CHECKSUM}${checksumOf(description, body)}\n${body}`,
   );
 }
+
+/** Covers the description too: an edit to it alone would otherwise be applied unannounced. */
+const checksumOf = (description: string, body: string): string => sha256(`${description}\n${body}`);
 
 /** Reads the header back. The file name, not the header, says which site and whether it is on. */
 export function describeSiteFile(
@@ -62,7 +68,7 @@ export function describeSiteFile(
   slug: string,
 ): { spec: NginxSiteSpec | null; modified: boolean } {
   const [, description = "", checksum = "", ...body] = file.bytes.toString("utf8").split("\n");
-  const modified = checksum.trim() !== `${CHECKSUM}${sha256(body.join("\n"))}`;
+  const modified = checksum.trim() !== `${CHECKSUM}${checksumOf(description, body.join("\n"))}`;
   if (!description.startsWith(DESCRIPTION)) return { spec: null, modified };
   let value: unknown;
   try {
@@ -87,18 +93,19 @@ async function readSiteFile(path: string, enabled: boolean): Promise<SiteFile | 
   }
   if (!stats.isFile()) {
     throw new NginxError(
-      "E_CONFLICT",
+      "E_PRECONDITION",
       `${path} is a link or a folder, not a file Unpanel wrote. Remove it on the server, then try again.`,
     );
   }
   if (stats.size > SITE_FILE_LIMIT) {
     throw new NginxError(
-      "E_CONFLICT",
+      "E_PRECONDITION",
       `${path} is larger than anything Unpanel writes. Move it away on the server, then try again.`,
     );
   }
-  const { bytes, mode, mtimeMs } = await readPart(path, SITE_FILE_LIMIT, { noFollow: true });
-  return { path, enabled, bytes, mode, mtimeMs };
+  const part = await readPart(path, SITE_FILE_LIMIT, { noFollow: true });
+  const { bytes, mode, uid, gid, mtimeMs } = part;
+  return { path, enabled, bytes, mode, uid, gid, mtimeMs };
 }
 
 export async function readSiteFiles(siteDir: string, slug: string): Promise<SiteFiles> {
@@ -165,7 +172,7 @@ export async function writeSiteFiles(
   }
 }
 
-/** Puts both names back exactly as they were: bytes, mode, time and whether they exist. */
+/** Puts both names back exactly as they were: bytes, owner, mode, time and whether they exist. */
 export async function restoreSiteFiles(
   siteDir: string,
   slug: string,

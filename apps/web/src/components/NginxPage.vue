@@ -184,8 +184,13 @@ async function reload(): Promise<void> {
 
 /* ---- Changes ---------------------------------------------------------------------------- */
 
-/** A passing change is a toast; warnings and a stopped Nginx stay until dismissed. */
+/** A passing change is a toast; anything left to know or do stays until dismissed. */
 function report(result: AppliedChange, done: string, stopped: string): void {
+  if (result.stillFailing !== undefined) {
+    notice.value = { text: `${done} ${t.stillFailing}`, warnings: [] };
+    outputOpen.value = true;
+    return;
+  }
   const text = result.reloaded ? done : stopped;
   if (result.reloaded && !result.warnings.length) say(text);
   else notice.value = { text, warnings: result.warnings };

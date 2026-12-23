@@ -219,10 +219,13 @@ async function save(): Promise<void> {
 }
 
 async function loadCurrent(): Promise<void> {
+  const target = props.target;
   const slug = form.value.slug;
   failure.value = "";
   try {
     const current = (await props.client.sites()).managed.find((site) => site.slug === slug);
+    // Another site may be open by now; this answer is not about it.
+    if (props.target !== target) return;
     conflict.value = false;
     if (!current) {
       gone.value = true;
@@ -237,6 +240,7 @@ async function loadCurrent(): Promise<void> {
     }
     emit("stale");
   } catch (error) {
+    if (props.target !== target) return;
     failure.value = error instanceof Error ? error.message : "";
   }
   focusNotices();

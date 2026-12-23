@@ -47,6 +47,7 @@ Let's Encrypt ended its OCSP service in 2025 and its certificates no longer cont
 | Error | Cause | Fix |
 |---|---|---|
 | `could not build server_names_hash, you should increase server_names_hash_bucket_size` | Long `server_name` values | Set `server_names_hash_bucket_size 64;` (or 128) in `http {}` — **only if `nginx -T` shows it is not already set**; a second occurrence fails with `"server_names_hash_bucket_size" directive is duplicate` ✅ |
+| `could not build variables_hash, you should increase variables_hash_bucket_size: 64` ✅ | A variable name over 46 characters, measured on 1.30.9 (2026-12-23) | Keep generated names short; the renderer hashes the slug. Setting the directive ourselves would clash with a user's own |
 | `a duplicate default server for 0.0.0.0:80` | Two `default_server` on the same address:port (often Debian's `sites-enabled/default`) | Do not set `defaultServer` on panel sites unless the user confirms; show the conflicting file |
 | `conflicting server name "x" on 0.0.0.0:80, ignored` (warning) | Same name in two server blocks | Shown as a warning; `nginx -t` still passes, but only the first block wins |
 | `bind() to 0.0.0.0:80 failed (98: Address already in use)` on reload/restart | Another process holds the port | Show `system.ports` output for that port |

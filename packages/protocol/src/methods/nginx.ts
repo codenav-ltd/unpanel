@@ -188,9 +188,14 @@ export const nginxChangeResult = z.discriminatedUnion("status", [
     status: z.literal("applied"),
     /** The site's new hash; `null` after a removal. */
     hash: fileHash.nullable(),
-    /** False when Nginx is not running: the files are saved and load when it starts. */
+    /** False when Nginx is not running (the files load when it starts) or `stillFailing` is set. */
     reloaded: z.boolean(),
     warnings: z.array(z.string()),
+    /**
+     * What `nginx -t` printed when it fails for another reason, with or without this change.
+     * Only a removal or a site saved as disabled is kept then, and Nginx is not reloaded.
+     */
+    stillFailing: z.string().optional(),
   }),
   z.object({
     status: z.literal("rejected"),
@@ -252,7 +257,7 @@ function method<Operation extends NginxOperation>(operation: Operation) {
     capability: "nginx",
     risk: write ? "write" : "read",
     permission: write ? "nginx:write" : "nginx:read",
-    timeoutMs: write ? 90_000 : 30_000,
+    timeoutMs: write ? 110_000 : 30_000,
     params: parameterSchemas[operation] as never,
     result: results[operation] as never,
     since: "0.1.0",

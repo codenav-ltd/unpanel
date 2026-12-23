@@ -88,7 +88,16 @@ docker exec -w /repo unpanel-systemd-test node --experimental-transform-types --
 docker rm -f unpanel-systemd-test && docker rmi unpanel-systemd-test
 ```
 
-Expect `12 checks passed`.
+Expect `15 checks passed`. To repeat it on the current Nginx, replace the distro package inside the same container: purge `nginx nginx-common`, add the `https://nginx.org/packages/debian bookworm nginx` source with its signing key, pin `origin nginx.org`, install, and run the script again.
+
+**Whole path in a browser** (panel → agent → Nginx). The panel runs on the Mac, because its argon2 module is installed for macOS only, and the container's agent enrolls as a remote node:
+
+1. `pnpm --filter ./apps/web build`, then start `apps/panel/src/server.ts` with `node --experimental-transform-types` on a spare port, with a new `UNPANEL_DATA_DIR`, throwaway ed25519 keys (`UNPANEL_PANEL_KEY`, `UNPANEL_AGENT_PUB`), `UNPANEL_WEB_DIST=apps/web/dist` and `UNPANEL_PUBLIC_URL=http://127.0.0.1:<port>`.
+2. Set up the owner through `/api/v1/setup/begin` and `/confirm` with the token from the panel's output, and add a node with `POST /api/v1/nodes`. Keep the TOTP secret: step-up asks for the password and then a code, and the code used at setup is not accepted again in the same 30 seconds.
+3. In the container, `node … apps/agent/src/main.ts enroll --panel http://host.docker.internal:<port> --token … --key … --panel-pub …`, then start the agent with `systemd-run` and `UNPANEL_AGENT_URL=ws://host.docker.internal:<port>/_agent/ws`.
+4. Drive the page with playwright-core in headless Chrome and compare each step with `curl` and `sha256sum` inside the container.
+
+Run 2026-12-23 by Claude at the director's go-ahead, local Docker Desktop only, one container with 1 GB: Debian 12 with nginx 1.22.1 and nginx.org 1.30.9, both `12 checks passed`, then `15 checks passed` on both after the review fixes. The browser path on 1.22.1 passed every step: create with step-up, HTTPS with a listed certificate, HTTP redirect, conflict, hand edit, refused change with the file restored byte for byte, logs, reload, disable and remove, and two sites that lost one certificate. Killing the agent (`SIGKILL`) during `nginx -t` left the untested file in place, and the next agent took it out. The audit log held a row for every change, refused ones included. Container and image removed afterwards. Not covered: RHEL family with SELinux, Alpine, Nginx in a container.
 
 ## Planned runbooks
 

@@ -62,7 +62,14 @@ if (process.argv[2] === "enroll") {
   const policy = filesPolicy();
   const files = policy.enabled ? createFiles({ policy }) : null;
   // Offered on every Linux machine: whether Nginx is installed is asked per request.
-  const nginx = process.platform === "linux" ? createNginx({ deny: policy.deny }) : null;
+  const nginx =
+    process.platform === "linux"
+      ? createNginx({
+          deny: policy.deny,
+          staticRoots: policy.enabled ? policy.allow : [],
+        })
+      : null;
+  void nginx?.recover();
   const connect = (
     terminal: Awaited<ReturnType<typeof createTerminal>>,
     systemd: Awaited<ReturnType<typeof detectSystemd>>,

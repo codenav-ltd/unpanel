@@ -117,6 +117,33 @@ await step("a proxy site answers, forwards headers and upgrades WebSockets", asy
   assert.equal(upgraded.status, 101);
 });
 
+await step("the longest name still gets a working WebSocket proxy", async () => {
+  const slug = "n".repeat(48);
+  const { hash } = await apply(spec(slug, proxy, { serverNames: ["long.test"] }));
+  const upgraded = await fetchSite("long.test", "/", {
+    headers: { connection: "Upgrade", upgrade: "websocket" },
+  });
+  assert.equal(upgraded.status, 101);
+  assert.equal((await run("remove", { slug, expectedHash: hash })).status, "applied");
+});
+
+await step("quoted braces in nginx.conf do not hide the include", async () => {
+  const conf = "/etc/nginx/nginx.conf";
+  const original = readFileSync(conf, "utf8");
+  const format = `log_format unpanel_check '{' '"t":"$time_iso8601";' '}';`;
+  try {
+    writeFileSync(
+      conf,
+      original.replace(/http\s*\{/, (head) => `${head}\n${format}`),
+    );
+    const status = await run("status");
+    assert.equal(status.test.ok, true, status.test.output);
+    assert.equal(status.loadsSites, true);
+  } finally {
+    writeFileSync(conf, original);
+  }
+});
+
 await step("static files, the single-page fallback, dotfiles and ACME challenges", async () => {
   mkdirSync("/srv/spa", { recursive: true });
   writeFileSync("/srv/spa/index.html", "spa-home");
@@ -237,6 +264,31 @@ await step("a configuration broken elsewhere is reported as already broken", asy
   } finally {
     rmSync(`${confd}/zz-broken.conf`);
   }
+  assert.equal((await fetchSite("app.test")).status, 200);
+});
+
+await step("two sites that lost their certificate can be switched off and removed", async () => {
+  const dir = "/etc/ssl/unpanel-check";
+  mkdirSync(dir, { recursive: true });
+  sh("cp", (await site("tls")).spec.tls.certificate, `${dir}/cert.pem`);
+  sh("cp", (await site("tls")).spec.tls.key, `${dir}/key.pem`);
+  const tls = {
+    certificate: `${dir}/cert.pem`,
+    key: `${dir}/key.pem`,
+    redirectHttp: false,
+    hsts: false,
+  };
+  const one = await apply(spec("twin-one", proxy, { tls }));
+  const two = await apply(spec("twin-two", proxy, { tls }));
+  rmSync(dir, { recursive: true });
+  const off = await apply(spec("twin-one", proxy, { tls, enabled: false }), one.hash);
+  assert.equal(off.reloaded, false);
+  assert.match(off.stillFailing, /cert\.pem/);
+  const removed = await run("remove", { slug: "twin-two", expectedHash: two.hash });
+  assert.equal(removed.status, "applied");
+  assert.equal(removed.reloaded, true);
+  assert.equal((await run("status")).test.ok, true);
+  await run("remove", { slug: "twin-one", expectedHash: off.hash });
   assert.equal((await fetchSite("app.test")).status, 200);
 });
 

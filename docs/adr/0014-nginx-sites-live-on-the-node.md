@@ -29,5 +29,6 @@
 ## Consequences
 
 - A raw editor, if it comes, needs its own `danger` method and its own decision. It cannot be slipped in through `apply`.
+- What a compromised panel can still do through `apply`: proxy to any `http(s)://host:port` the node reaches, loopback and cloud metadata addresses included, and publish any folder Files may reach that Nginx can read. The first is what a proxy is for; the second follows the node's Files limits. It cannot write configuration text, choose a file path or read files outside those folders.
 - New site options need an agent update, because the agent renders them. The panel says so when an agent is too old.
 - When to revisit: if users need to see or edit sites while a node is offline, or need history longer than the node's backups.

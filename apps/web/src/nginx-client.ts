@@ -60,7 +60,8 @@ export function nginxProblem(error: unknown): NginxProblem {
   }
 }
 
-const WRITE_TIMEOUT_MS = 100_000;
+/** Above the panel's own limits, so that its explanation arrives first. */
+const WRITE_TIMEOUT_MS = 120_000;
 const READ_TIMEOUT_MS = 40_000;
 
 export interface CallOptions {

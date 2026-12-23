@@ -22,7 +22,18 @@ function listen(spec: NginxSiteSpec, port: 80 | 443, options: string): string[] 
 }
 
 /** Each site has its own map, so no shared file is needed and none can clash with the user's. */
-const upgradeVariable = (slug: string): string => `$unpanel_${slug.replaceAll("-", "_")}_upgrade`;
+const upgradeVariable = (slug: string): string => `$unpanel_upgrade_${shortHash(slug)}`;
+
+/**
+ * FNV-1a in eight hex digits. Names of any length must give a short variable: Nginx refuses one
+ * of about 48 characters with its default `variables_hash_bucket_size`. Should two slugs ever
+ * meet, their maps are identical.
+ */
+function shortHash(text: string): string {
+  let hash = 0x811c9dc5;
+  for (const char of text) hash = Math.imul(hash ^ char.charCodeAt(0), 0x01000193);
+  return (hash >>> 0).toString(16).padStart(8, "0");
+}
 
 function serve(spec: NginxSiteSpec, target: NginxTarget): string[] {
   switch (target.kind) {

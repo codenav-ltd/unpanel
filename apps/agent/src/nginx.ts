@@ -25,6 +25,7 @@ import {
   type NginxLayout,
   type NginxManager,
 } from "./nginx-host.ts";
+import { createNginxJournal } from "./nginx-journal.ts";
 import { listCertificates, otherSites, tailLog } from "./nginx-reads.ts";
 import {
   backUpSiteFiles,
@@ -73,6 +74,8 @@ export interface NginxOptions {
   paths?: Partial<NginxPaths>;
   /** Real paths that cannot be a static root, nor anything below them. */
   deny?: readonly string[];
+  /** Real paths a static root must be in or below, as in Files; `null` allows any other folder. */
+  staticRoots?: readonly string[] | null;
   isNginxProcess?: (pid: number) => Promise<boolean>;
   delay?: (ms: number) => Promise<void>;
   now?: () => number;
@@ -105,6 +108,12 @@ function warningsIn(output: string): string[] {
   return warnings;
 }
 
+const sameFiles = (a: SiteFiles, b: SiteFiles): boolean =>
+  (["enabled", "disabled"] as const).every((name) => {
+    const [left, right] = [a[name], b[name]];
+    return left && right ? left.bytes.equals(right.bytes) : left === right;
+  });
+
 const readFlag = (path: string): Promise<string> =>
   readFile(path, "utf8").then(
     (text) => text.trim(),
@@ -118,7 +127,9 @@ export function createNginx(options: NginxOptions = {}) {
     ...SYSTEM_FOLDERS,
     ...SYSTEM_FOLDERS.map(canonical),
   ];
+  const staticRoots = options.staticRoots ?? null;
   const now = options.now ?? Date.now;
+  const journal = createNginxJournal(join(paths.backups, ".change-in-progress.json"));
   const host = createNginxHost({
     exec: options.exec ?? execNginx,
     binaryDirs: options.binaryDirs ?? BINARY_DIRS,
@@ -126,6 +137,7 @@ export function createNginx(options: NginxOptions = {}) {
     isNginxProcess: options.isNginxProcess ?? isNginxProcess,
   });
   let changing = false;
+  let recovery: Promise<void> | null = null;
 
   const notInstalled = (): NginxError =>
     new NginxError(
@@ -212,7 +224,8 @@ export function createNginx(options: NginxOptions = {}) {
 
   function checkLoaded(spec: NginxSiteSpec, install: NginxInstall, layout: NginxLayout): void {
     const { siteDir, confPath } = install;
-    if (!layout.loadsSites) {
+    // A site being switched off loses nothing when Nginx does not load it.
+    if (spec.enabled && !layout.loadsSites) {
       throw new NginxError(
         "E_PRECONDITION",
         `Nginx does not load ${siteDir}, so a site saved there would never be served. Add "include ${siteDir}/*.conf;" inside the http block of ${confPath}, then try again.`,
@@ -238,6 +251,19 @@ export function createNginx(options: NginxOptions = {}) {
     }
   }
 
+  /** A server that limits Files limits what a site can publish to visitors the same way. */
+  function checkReachable(path: string): void {
+    if (staticRoots === null) return;
+    if (staticRoots.some((root) => root === "/" || path === root || path.startsWith(`${root}/`)))
+      return;
+    throw new NginxError(
+      "E_PRECONDITION",
+      staticRoots.length
+        ? `${path} is outside the folders this server allows in UNPANEL_FILES_ALLOW, so it cannot be served. Choose a folder inside them.`
+        : "Files is turned off on this server (UNPANEL_FILES), so Unpanel cannot serve its folders.",
+    );
+  }
+
   /**
    * The folder and certificate a site needs. A site being saved as disabled may lack them,
    * so that one whose files have vanished can still be switched off.
@@ -260,6 +286,7 @@ export function createNginx(options: NginxOptions = {}) {
           `${root} is not a folder on this server. Create it, or choose another one.`,
         );
       }
+      if (spec.enabled && real !== null) checkReachable(real);
     }
     if (!spec.enabled || !spec.tls) return;
     for (const path of [spec.tls.certificate, spec.tls.key]) {
@@ -314,7 +341,7 @@ export function createNginx(options: NginxOptions = {}) {
     await makeFolder(paths.acmeRoot, 0o755);
     if (!(await lstat(paths.acmeRoot)).isDirectory()) {
       throw new NginxError(
-        "E_CONFLICT",
+        "E_PRECONDITION",
         `${paths.acmeRoot} is a link, not a folder. Remove it on the server, then try again.`,
       );
     }
@@ -322,7 +349,9 @@ export function createNginx(options: NginxOptions = {}) {
 
   /**
    * Puts the site's files in their new state, tests and reloads. Anything that fails after the
-   * first write puts the previous files back.
+   * first write puts the previous files back, with one exception: when the configuration fails
+   * with and without the change, taking a site out of use is kept. Two sites with the same
+   * fault would otherwise each keep the other from being switched off.
    */
   async function change(
     install: NginxInstall,
@@ -341,9 +370,14 @@ export function createNginx(options: NginxOptions = {}) {
       },
     );
 
+    // Asking systemd and copying took a moment, in which someone may have saved the file.
+    if (!sameFiles(before, await readSiteFiles(siteDir, slug)))
+      throw changed(sitePath(siteDir, slug, currentFile(before)?.enabled ?? true));
+
     async function putBack(): Promise<void> {
       try {
         await restoreSiteFiles(siteDir, slug, before);
+        await journal.close();
       } catch (error) {
         const advice = copies.length
           ? `Copy ${copies.join(" and ")} back into ${siteDir}`
@@ -357,11 +391,14 @@ export function createNginx(options: NginxOptions = {}) {
 
     let reloadTried = false;
     let failure: { stage: "test" | "reload"; output: string };
+    const hash = next ? sha256(next.bytes) : null;
     try {
+      await journal.open(siteDir, slug, before, next);
       await writeSiteFiles(siteDir, slug, next);
       const test = await host.test(install);
       if (!test.ok) failure = { stage: "test", output: test.output };
       else {
+        await journal.close();
         let problem: string | null = null;
         if (manager) {
           reloadTried = true;
@@ -370,7 +407,7 @@ export function createNginx(options: NginxOptions = {}) {
         if (problem === null) {
           return {
             status: "applied",
-            hash: next ? sha256(next.bytes) : null,
+            hash,
             reloaded: manager !== null,
             warnings: warningsIn(test.output),
           };
@@ -393,7 +430,24 @@ export function createNginx(options: NginxOptions = {}) {
     await putBack();
     if (failure.stage === "test") {
       const again = await host.test(install);
-      return { status: "rejected", output: tail(failure.output), alreadyBroken: !again.ok };
+      if (again.ok || next?.enabled)
+        return { status: "rejected", output: tail(failure.output), alreadyBroken: !again.ok };
+      try {
+        await writeSiteFiles(siteDir, slug, next);
+      } catch (error) {
+        await putBack();
+        throw new NginxError(
+          "E_EXTERNAL",
+          `The change could not be completed on this server: ${(error as Error).message}. The previous files are back in place.`,
+        );
+      }
+      return {
+        status: "applied",
+        hash,
+        reloaded: false,
+        warnings: [],
+        stillFailing: tail(failure.output),
+      };
     }
     const again = manager ? await host.reload(install, manager) : null;
     const output =
@@ -448,7 +502,27 @@ export function createNginx(options: NginxOptions = {}) {
       };
     });
 
+  /**
+   * Puts back the files of a change the previous agent did not live to test. Runs once: at
+   * start, or before the first request.
+   */
+  function recover(): Promise<void> {
+    recovery ??= journal.recover().then(
+      (slug) => {
+        if (slug)
+          process.stderr.write(`nginx: put back site ${slug} after an interrupted change\n`);
+      },
+      (error: unknown) => {
+        process.stderr.write(
+          `nginx: could not undo an interrupted change: ${(error as Error).message}\n`,
+        );
+      },
+    );
+    return recovery;
+  }
+
   async function run(operation: NginxOperation, params: unknown): Promise<unknown> {
+    await recover();
     switch (operation) {
       case "status":
         input("status", params);
@@ -486,7 +560,7 @@ export function createNginx(options: NginxOptions = {}) {
     }
   }
 
-  return { run };
+  return { run, recover };
 }
 
 type Input<O extends NginxOperation> = ReturnType<(typeof nginxMethods)[O]["params"]["parse"]>;

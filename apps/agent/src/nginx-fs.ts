@@ -11,6 +11,8 @@ export interface FilePart {
   /** The whole file's size, which may exceed what was read. */
   size: number;
   mode: number;
+  uid: number;
+  gid: number;
   mtimeMs: number;
 }
 
@@ -43,6 +45,8 @@ export async function readPart(
       bytes: buffer.subarray(0, length),
       size: stats.size,
       mode: stats.mode & 0o7777,
+      uid: stats.uid,
+      gid: stats.gid,
       mtimeMs: stats.mtimeMs,
     };
   } finally {
@@ -56,13 +60,17 @@ export async function readPart(
  */
 export async function replaceFile(
   path: string,
-  file: { bytes: Buffer; mode: number; mtimeMs?: number },
+  file: { bytes: Buffer; mode: number; uid?: number; gid?: number; mtimeMs?: number },
 ): Promise<void> {
   const temporary = join(dirname(path), `.${basename(path)}.${randomBytes(6).toString("hex")}.tmp`);
   try {
     const handle = await open(temporary, "wx", 0o600);
     try {
       await handle.writeFile(file.bytes);
+      const { uid, gid } = await handle.stat();
+      const owner = { uid: file.uid ?? uid, gid: file.gid ?? gid };
+      // Before the mode, because changing the owner can clear mode bits.
+      if (owner.uid !== uid || owner.gid !== gid) await handle.chown(owner.uid, owner.gid);
       await handle.chmod(file.mode);
       if (file.mtimeMs !== undefined) {
         const seconds = file.mtimeMs / 1000;

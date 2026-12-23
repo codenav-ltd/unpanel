@@ -982,7 +982,9 @@ export const en = {
     stoppedHint: "Changes are saved and take effect when Nginx starts.",
     startInServices: "Start it from Services",
     brokenHint:
-      "The configuration already fails its test. Nginx accepts a change only if the test passes with it, so fix the problem in the output first.",
+      "The configuration already fails its test. Nginx accepts a change only if the test passes with it, so fix the problem in the output first. Sites can still be disabled or removed.",
+    stillFailing:
+      "The configuration still fails its test for another reason, so Nginx was not reloaded. Fix the problem in the output, then reload.",
     includeTitle: "Nginx does not load Unpanel's site files",
     include: "Add this line inside the http block of {conf}, then check again.",
     selinuxHint:
@@ -1107,7 +1109,8 @@ export const en = {
       certificateExpired: "{names} · expired {date}",
       noCertificates:
         "No certificates were found on this node. Enter the file paths, or save the site without HTTPS and get one with:",
-      certbot: "certbot certonly --webroot -w {root} -d {domain}",
+      certbot:
+        'certbot certonly --webroot -w {root} -d {domain} --deploy-hook "systemctl reload nginx"',
       certificatesFailed: "Certificates on this node could not be listed: {reason}",
       certificatePath: "Certificate file (full chain)",
       certificatePlaceholder: "/etc/ssl/example.com/fullchain.pem",

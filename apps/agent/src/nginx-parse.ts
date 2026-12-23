@@ -29,7 +29,8 @@ export function splitNginxDump(dump: string): Map<string, string> {
 export function parseNginxFile(text: string, file: string): Directive[] {
   let at = 0;
   let line = 1;
-  const word = (): { value: string; line: number } | null => {
+  /** `symbol`: a bare `{`, `}` or `;`. The same characters in quotes are text. */
+  const word = (): { value: string; line: number; symbol: boolean } | null => {
     while (at < text.length) {
       const char = text[at];
       if (char === "\n") line += 1;
@@ -45,7 +46,7 @@ export function parseNginxFile(text: string, file: string): Directive[] {
     const char = text[at] ?? "";
     if (char === "{" || char === "}" || char === ";") {
       at += 1;
-      return { value: char, line: start };
+      return { value: char, line: start, symbol: true };
     }
     let value = "";
     if (char === '"' || char === "'") {
@@ -57,35 +58,37 @@ export function parseNginxFile(text: string, file: string): Directive[] {
         at += 1;
       }
       at += 1;
-      return { value, line: start };
+      return { value, line: start, symbol: false };
     }
     while (at < text.length && !/[\s;{}]/.test(text[at] ?? "")) {
       // `${var}` keeps its braces inside the word.
       if (text[at] === "$" && text[at + 1] === "{") {
         const close = text.indexOf("}", at);
-        if (close < 0) break;
-        value += text.slice(at, close + 1);
-        at = close + 1;
-        continue;
+        if (close >= 0) {
+          value += text.slice(at, close + 1);
+          at = close + 1;
+          continue;
+        }
       }
       value += text[at];
       at += 1;
     }
-    return { value, line: start };
+    return { value, line: start, symbol: false };
   };
   const block = (): Directive[] => {
     const directives: Directive[] = [];
     let current: Directive | null = null;
     for (let token = word(); token; token = word()) {
-      if (token.value === "}") return directives;
+      const symbol = token.symbol ? token.value : null;
+      if (symbol === "}") return directives;
       if (!current) {
         current = { name: token.value, args: [], file, line: token.line };
         continue;
       }
-      if (token.value === ";") {
+      if (symbol === ";") {
         directives.push(current);
         current = null;
-      } else if (token.value === "{") {
+      } else if (symbol === "{") {
         current.block = block();
         directives.push(current);
         current = null;

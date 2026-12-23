@@ -16,7 +16,7 @@ const props = defineProps<{
   sites: NginxManagedSite[];
   /** Slugs with a change running. */
   busy: ReadonlySet<string>;
-  /** False when Nginx does not load site files, so nothing can be saved. */
+  /** False when Nginx does not load site files, so sites cannot be edited or enabled. */
   canSave: boolean;
 }>();
 const emit = defineEmits<{ action: [action: SiteAction, site: NginxManagedSite] }>();
@@ -30,7 +30,10 @@ const editable = (site: NginxManagedSite): boolean => props.canSave && site.spec
 function menuFor(site: NginxManagedSite) {
   const spec = site.spec;
   return [
-    ...(editable(site) ? [{ id: "toggle", label: site.enabled ? t.disable : t.enable }] : []),
+    // Switching a site off is possible even while Nginx does not load the folder.
+    ...(editable(site) || (site.spec && site.enabled)
+      ? [{ id: "toggle", label: site.enabled ? t.disable : t.enable }]
+      : []),
     ...(spec && site.enabled && siteUrl(spec) ? [{ id: "open", label: t.open }] : []),
     ...(spec ? [{ id: "logs", label: t.logs }] : []),
     { id: "file", label: t.viewFile },
