@@ -1,0 +1,154 @@
+/* Pieces the Nginx page and its dialogs share. State dots and flags come from services.css. */
+
+.ngx-empty {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  padding: 48px 20px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  text-align: center;
+}
+
+.ngx-empty > .anticon {
+  color: var(--text-3);
+  font-size: 30px;
+}
+
+.ngx-empty h3 {
+  margin: 4px 0 0;
+  font-size: 16px;
+}
+
+.ngx-empty p {
+  margin: 0;
+  max-width: 56ch;
+}
+
+.ngx-empty .actions {
+  justify-content: center;
+  margin-top: 8px;
+}
+
+/* A link that stands where a button would, as the next step of a state. */
+a.ngx-link-button {
+  display: inline-flex;
+  min-height: 36px;
+  align-items: center;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  color: var(--text-2);
+  font-weight: 500;
+  text-decoration: none;
+  transition:
+    background var(--transition),
+    color var(--transition);
+}
+
+a.ngx-link-button:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+
+.ngx-pre {
+  display: block;
+  max-height: min(44dvh, 420px);
+  margin: 0;
+  padding: 10px 12px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--ink);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.6;
+  tab-size: 2;
+  text-align: start;
+}
+
+/* Messages from Nginx are prose and wrap; configuration keeps its lines. */
+.ngx-pre[data-wrap] {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.ngx-pre:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+code.ngx-command {
+  display: block;
+  margin-top: 6px;
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--ink);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+
+/* A warning or an error that carries more than one sentence. */
+.ngx-notice {
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-inline-start: 3px solid var(--warn);
+  border-radius: var(--radius-sm);
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.ngx-notice[data-tone="danger"] {
+  border-inline-start-color: var(--danger);
+}
+
+.ngx-notice:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.ngx-notice > p {
+  margin: 0;
+}
+
+.ngx-notice > p + p,
+.ngx-notice > .ngx-pre,
+.ngx-notice > ul {
+  margin-top: 8px;
+}
+
+.ngx-notice > strong {
+  display: block;
+  margin-bottom: 2px;
+}
+
+.ngx-notice .anticon {
+  margin-inline-end: 6px;
+  color: var(--warn);
+}
+
+.ngx-notice[data-tone="danger"] .anticon {
+  color: var(--danger);
+}
+
+.ngx-dialog-lead {
+  margin: 8px 0 12px;
+  color: var(--text-2);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.dialog.ngx-editor {
+  width: min(1120px, calc(100vw - 32px));
+}
+
+.dialog.ngx-wide {
+  width: min(920px, calc(100vw - 32px));
+}

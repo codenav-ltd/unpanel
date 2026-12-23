@@ -36,6 +36,7 @@ export type ShellPage =
   | "dashboard"
   | "host"
   | "docker"
+  | "nginx"
   | "services"
   | "files"
   | "terminal"
@@ -231,10 +232,14 @@ watch([mobile, drawer], ([isMobile, open]) => emit("drawerChange", isMobile && o
 });
 const nodesOpen = ref(true);
 // Planned modules stay in the list above but are not shown until they exist.
-// Journals can hold secrets, so Services is for owners and admins only (Q18).
+// Journals and access logs can hold secrets, so Services and Nginx are for owners and admins
+// only (Q18, Q19).
 const nodeItems = computed(() =>
   items.filter(
-    (item) => item.enabled && item.group === "node" && (props.canManage || item.id !== "services"),
+    (item) =>
+      item.enabled &&
+      item.group === "node" &&
+      (props.canManage || !["nginx", "services"].includes(item.id)),
   ),
 );
 const globalItems = computed(() =>

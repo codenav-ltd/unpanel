@@ -55,6 +55,7 @@ import { applyTheme, savedTheme, type ThemeName } from "../theme/tokens.ts";
 import { defaultLoginSecurity, type LoginSecuritySettings } from "../security.ts";
 const AlertsPage = defineAsyncComponent(() => import("../components/AlertsPage.vue"));
 const DockerPage = defineAsyncComponent(() => import("../components/DockerPage.vue"));
+const NginxPage = defineAsyncComponent(() => import("../components/NginxPage.vue"));
 const TerminalPage = defineAsyncComponent(() => import("../components/TerminalPage.vue"));
 const FilesPage = defineAsyncComponent(() => import("../components/FilesPage.vue"));
 const ServicesPage = defineAsyncComponent(() => import("../components/ServicesPage.vue"));
@@ -635,7 +636,8 @@ async function refreshList(): Promise<void> {
 
 function openNode(id: string): void {
   nodeId.value = id;
-  if (!["docker", "services", "files", "terminal"].includes(page.value)) page.value = "dashboard";
+  if (!["docker", "nginx", "services", "files", "terminal"].includes(page.value))
+    page.value = "dashboard";
   void refresh();
 }
 
@@ -1047,15 +1049,17 @@ const pageTitle = computed(() => {
   const section =
     page.value === "docker"
       ? en.nav.docker
-      : page.value === "services"
-        ? en.nav.services
-        : page.value === "terminal"
-          ? en.nav.terminal
-          : page.value === "files"
-            ? en.nav.files
-            : page.value === "host"
-              ? en.nav.host
-              : en.nav.dashboard;
+      : page.value === "nginx"
+        ? en.nav.nginx
+        : page.value === "services"
+          ? en.nav.services
+          : page.value === "terminal"
+            ? en.nav.terminal
+            : page.value === "files"
+              ? en.nav.files
+              : page.value === "host"
+                ? en.nav.host
+                : en.nav.dashboard;
   return `${section} · ${nodeLabel.value}`;
 });
 
@@ -1173,7 +1177,7 @@ watch(page, (next) => {
 });
 
 function restrictPage(): void {
-  if (!canManage.value && page.value === "services") page.value = "dashboard";
+  if (!canManage.value && ["nginx", "services"].includes(page.value)) page.value = "dashboard";
   if (!canManage.value && ["alerts", "certificates"].includes(page.value)) page.value = "overview";
   if (
     page.value === "settings" &&
@@ -1449,6 +1453,13 @@ onUnmounted(() => {
               :key="nodeId"
               :node-id="nodeId"
               :can-operate="canOperate"
+              :can-manage="canManage"
+            />
+            <NginxPage
+              v-else-if="page === 'nginx'"
+              :key="nodeId"
+              :node-id="nodeId"
+              :online="selectedNode?.online ?? !catalogLoaded"
               :can-manage="canManage"
             />
             <ServicesPage
