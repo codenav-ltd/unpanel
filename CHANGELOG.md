@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- Nginx page for owners and admins: publish a site as a proxy to an app, a folder of files or a redirect, with HTTPS from certificate files already on the server. A live preview shows the exact configuration. Unpanel runs `nginx -t` before each change takes effect and puts the previous files back if Nginx refuses it. Changes ask you to confirm your identity and are audited. Needs the agent from this release.
+- The Nginx page also lists sites written outside Unpanel without changing them, reads each site's access and error logs, tests and reloads Nginx, and asks before replacing a site file that was edited by hand.
+
 ### Security
 
 - Update bundled libraries with published advisories: ws (memory exhaustion from pings), zod (memory exhaustion on oversized lists), Hono (middleware skipped on some paths), Nodemailer (address parsing that could redirect mail), axios and follow-redirects (used for Let's Encrypt requests). Update the panel and every agent.

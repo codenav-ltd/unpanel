@@ -136,7 +136,7 @@ const items: Item[] = [
     id: "nginx",
     label: en.nav.nginx,
     group: "node",
-    enabled: false,
+    enabled: true,
     icon: GlobalOutlined,
   },
   {
