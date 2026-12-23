@@ -51,6 +51,26 @@ Implemented in `apps/panel/src/http/services.ts`; the methods and schemas are in
 - A node without the `systemd` capability, or with an agent too old to have it, returns `E_CAPABILITY_MISSING` 409. Agent errors pass through with their code (`E_NODE_OFFLINE`, `E_TIMEOUT`, ...).
 - Every write is audited, on success and on failure: action `service.<operation>`, target the unit name (none for `daemonReload`), `params.detail` the sentence Logs shows ("Restarted nginx.service.", "Could not stop sshd.service."), plus `params.action` (`restart`, ...) or `params.now`. A change the panel refuses (`unpanel-agent.service`) is recorded with result `denied`. Reads, and journal content, are never audited or logged.
 
+## Current Nginx API
+
+Implemented in `apps/panel/src/http/nginx.ts`; the methods and schemas are in `packages/protocol/src/methods/nginx.ts` ([modules/nginx.md](../modules/nginx.md) §0, Q19 in [open-questions.md](../open-questions.md)). Every operation is `POST /api/v1/nodes/:id/nginx/<operation>` with a JSON body holding the method's parameters (an empty body means none). Success is `200 { "data": <method result> }`; failure is `{ "error": { code, message } }` with the status from the protocol's error table. The gates, body parsing and audit writing are shared with the Services API (`apps/panel/src/http/node-operations.ts`).
+
+| Operation | Risk | Body |
+|---|---|---|
+| `status`, `sites`, `certificates`, `test` | read | `{}` |
+| `read` | read | `{ slug }` |
+| `logs` | read | `{ slug, kind: access \| error, lines? }` |
+| `apply` | write | `{ spec, expectedHash }`; `expectedHash: null` creates the site |
+| `remove` | write | `{ slug, expectedHash }` |
+| `reload` | write | `{}` |
+
+- Owners and admins only, on nodes they can see (`E_FORBIDDEN` 403 otherwise). Anonymous requests get `E_UNAUTHENTICATED` 401.
+- Reads need no step-up. Writes need a sudo session: `E_SUDO_REQUIRED` 403.
+- Parameters are validated with the protocol schema: `E_INVALID_PARAMS` 400, with the schema's first message.
+- A change that Nginx refuses is not an HTTP error: `apply`, `remove` and `reload` answer `200` with `{ status: "rejected", output, alreadyBroken }` as the agent sent it.
+- `E_CAPABILITY_MISSING` 409 means the agent is too old to manage sites or Nginx is not installed. The agent's own message is passed through when it names Nginx; otherwise the panel says both. Other agent errors pass through with their code (`E_CONFLICT`, `E_BUSY`, `E_PRECONDITION`, `E_NODE_OFFLINE`, ...).
+- Every write is audited: action `nginx.<operation>`, target the slug (none for `reload`), `params.detail` the sentence Logs shows ("Created site my-app for example.com.", "Could not remove site my-app."), plus `params.domain` (the first one) and `params.targetKind` for `apply`. A `rejected` answer is recorded with result `error` and `E_PRECONDITION`. Reads are never audited, and certificate paths, targets, log lines and Nginx output are never recorded.
+
 ## 1. Conventions
 
 | Item | Convention |
@@ -161,7 +181,7 @@ Live data comes through WebSocket topics (§4).
 | system | `/nodes/:id/system/{info,processes,ports}` | [modules/monitoring.md](../modules/monitoring.md) |
 | docker | `/nodes/:id/docker/{containers,images,networks,volumes,stacks}` | [modules/docker.md](../modules/docker.md) |
 | pm2 | `/nodes/:id/pm2/{homes,processes}` | [modules/pm2.md](../modules/pm2.md) |
-| nginx | `POST /nodes/:id/nginx/{status,sites,read,certificates,logs,test,apply,remove,reload}` | [modules/nginx.md](../modules/nginx.md) |
+| nginx | `POST /nodes/:id/nginx/{status,sites,read,certificates,logs,test,apply,remove,reload}` (see [Current Nginx API](#current-nginx-api)) | [modules/nginx.md](../modules/nginx.md) |
 | service | `POST /nodes/:id/service/{list,get,cat,action,enable,disable,daemonReload,timers,logs}` (see [Current Services API](#current-services-api)) | [modules/services.md](../modules/services.md) |
 | fs | `/nodes/:id/fs/{list,stat,read,write,mkdir,rename,delete,chmod,upload,download}` | [modules/terminal-files.md](../modules/terminal-files.md) |
 | fw | `/nodes/:id/firewall/{status,exposure,apply,confirm,revert}` | [modules/firewall.md](../modules/firewall.md) |

@@ -56,6 +56,7 @@ function appWith(
     ) => Promise<{ path: string; sizeGib: 1 | 2 | 4 | 8; fstab: boolean }>;
     docker?: Parameters<typeof createApi>[0]["docker"];
     services?: Parameters<typeof createApi>[0]["services"];
+    nginx?: Parameters<typeof createApi>[0]["nginx"];
     exportDb?: (dest: string) => Promise<void>;
     stageRestore?: (bytes: Uint8Array) => void;
     settings?: Settings;
@@ -83,6 +84,7 @@ function appWith(
     auth: extras.auth ?? stubAuth(session),
     ...(extras.docker ? { docker: extras.docker } : {}),
     ...(extras.services ? { services: extras.services } : {}),
+    ...(extras.nginx ? { nginx: extras.nginx } : {}),
     audit,
     snapshot: () => snapshot,
     live: extras.live ?? (() => []),
@@ -173,6 +175,29 @@ describe("login restriction responses", () => {
       expect((await post("list", {}, false)).status).toBe(401);
       expect((await post("list", {})).status).toBe(200);
       const changed = await post("action", { unit: "nginx.service", action: "restart" });
+      expect(changed.status).toBe(403);
+      expect(await changed.json()).toMatchObject({ error: { code: "E_SUDO_REQUIRED" } });
+      expect(call).toHaveBeenCalledTimes(1);
+    } finally {
+      db.close();
+    }
+  });
+  it("mounts the Nginx routes behind a session and a sudo step-up for changes", async () => {
+    const db = openDatabase(":memory:");
+    const call = vi.fn(async () => ({ installed: false }) as never);
+    const audit = createAudit(db);
+    const app = appWith(audit, "fixture", { nginx: { call } });
+    const headers = { cookie: "unpanel_sid=fixture", "content-type": "application/json" };
+    const post = (path: string, withSession = true) =>
+      app.request(`/api/v1/nodes/local/nginx/${path}`, {
+        method: "POST",
+        ...(withSession ? { headers } : { headers: { "content-type": "application/json" } }),
+        body: "{}",
+      });
+    try {
+      expect((await post("status", false)).status).toBe(401);
+      expect((await post("status")).status).toBe(200);
+      const changed = await post("reload");
       expect(changed.status).toBe(403);
       expect(await changed.json()).toMatchObject({ error: { code: "E_SUDO_REQUIRED" } });
       expect(call).toHaveBeenCalledTimes(1);
