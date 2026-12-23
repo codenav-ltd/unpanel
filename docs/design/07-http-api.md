@@ -67,7 +67,7 @@ Implemented in `apps/panel/src/http/nginx.ts`; the methods and schemas are in `p
 - Owners and admins only, on nodes they can see (`E_FORBIDDEN` 403 otherwise). Anonymous requests get `E_UNAUTHENTICATED` 401.
 - Reads need no step-up. Writes need a sudo session: `E_SUDO_REQUIRED` 403.
 - Parameters are validated with the protocol schema: `E_INVALID_PARAMS` 400, with the schema's first message.
-- A change that Nginx refuses is not an HTTP error: `apply`, `remove` and `reload` answer `200` with `{ status: "rejected", output, alreadyBroken }` as the agent sent it.
+- A change that Nginx refuses is not an HTTP error: `apply`, `remove` and `reload` answer `200` with `{ status: "rejected", output, alreadyBroken }` as the agent sent it. A removal or a save as disabled that is kept although the configuration fails for another reason answers `applied` with `reloaded: false` and `stillFailing` (the test output), and its audit detail says that Nginx was not reloaded. Writes may take up to 110 s.
 - `E_CAPABILITY_MISSING` 409 means the agent is too old to manage sites or Nginx is not installed. The agent's own message is passed through when it names Nginx; otherwise the panel says both. Other agent errors pass through with their code (`E_CONFLICT`, `E_BUSY`, `E_PRECONDITION`, `E_NODE_OFFLINE`, ...).
 - Every write is audited: action `nginx.<operation>`, target the slug (none for `reload`), `params.detail` the sentence Logs shows ("Created site my-app for example.com.", "Could not remove site my-app."), plus `params.domain` (the first one) and `params.targetKind` for `apply`. A `rejected` answer is recorded with result `error` and `E_PRECONDITION`. Reads are never audited, and certificate paths, targets, log lines and Nginx output are never recorded.
 
